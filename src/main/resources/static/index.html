@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reservas de salas</title>
+  <style>
+    body { font: 16px system-ui; max-width: 42rem; margin: 2rem auto; padding: 0 1rem; }
+    form, section { display: grid; gap: .7rem; margin: 1rem 0; }
+    input, button { padding: .6rem; font: inherit; }
+    li { margin: .6rem 0; }
+    #mensagem[data-erro="true"] { color: #a00; }
+  </style>
+</head>
+<body>
+  <h1>Reserva de salas</h1>
+  <form id="form-reserva">
+    <label>Sala <input name="sala" required></label>
+    <label>Responsável <input name="responsavel" required></label>
+    <label>Início <input name="inicio" type="datetime-local" required></label>
+    <label>Fim <input name="fim" type="datetime-local" required></label>
+    <button>Criar reserva</button>
+  </form>
+
+  <section>
+    <form id="form-busca">
+      <label>Sala para consultar <input id="sala-busca" required></label>
+      <button>Buscar</button>
+    </form>
+    <p id="mensagem" role="status" aria-live="polite"></p>
+    <ul id="lista"></ul>
+  </section>
+
+  <script>
+    const formReserva = document.querySelector("#form-reserva");
+    const formBusca = document.querySelector("#form-busca");
+    const salaBusca = document.querySelector("#sala-busca");
+    const lista = document.querySelector("#lista");
+    const mensagem = document.querySelector("#mensagem");
+
+    async function chamarApi(url, options) {
+      const response = await fetch(url, options);
+      const body = response.status === 204
+        ? null
+        : await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(body?.erro || `Erro HTTP ${response.status}`);
+      }
+      return body;
+    }
+
+    function mostrarErro(erro) {
+      mensagem.textContent = erro.message;
+      mensagem.dataset.erro = "true";
+    }
+
+    async function carregar(sala) {
+      const query = new URLSearchParams({ sala });
+      const reservas = await chamarApi(`/reservas?${query}`);
+      lista.replaceChildren();
+      for (const reserva of reservas) {
+        const item = document.createElement("li");
+        const texto = document.createElement("span");
+        texto.textContent =
+          `${reserva.responsavel}: ${reserva.inicio} – ${reserva.fim} `;
+        const cancelar = document.createElement("button");
+        cancelar.textContent = "Cancelar";
+        cancelar.addEventListener("click", async () => {
+          try {
+            await chamarApi(`/reservas/${reserva.id}`, { method: "DELETE" });
+            await carregar(salaBusca.value.trim());
+            mensagem.textContent = "Reserva cancelada.";
+            mensagem.dataset.erro = "false";
+          } catch (erro) {
+            mostrarErro(erro);
+          }
+        });
+        item.append(texto, cancelar);
+        lista.append(item);
+      }
+      if (reservas.length === 0) {
+        const item = document.createElement("li");
+        item.textContent = "Nenhuma reserva encontrada.";
+        lista.append(item);
+      }
+    }
+
+    formReserva.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const dados = Object.fromEntries(new FormData(formReserva));
+      try {
+        await chamarApi("/reservas", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(dados)
+        });
+        salaBusca.value = dados.sala.trim();
+        await carregar(salaBusca.value);
+        mensagem.textContent = "Reserva criada.";
+        mensagem.dataset.erro = "false";
+        formReserva.reset();
+      } catch (erro) {
+        mostrarErro(erro);
+      }
+    });
+
+    formBusca.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        await carregar(salaBusca.value.trim());
+        mensagem.textContent = "Reservas carregadas.";
+        mensagem.dataset.erro = "false";
+      } catch (erro) {
+        mostrarErro(erro);
+      }
+    });
+  </script>
+</body>
+</html>
